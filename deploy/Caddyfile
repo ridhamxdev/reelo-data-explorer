@@ -1,0 +1,16 @@
+# Caddy terminates HTTPS (automatic Let's Encrypt certificate) and routes:
+#   /api/*  -> the Node API (streamed, no buffering, so SSE tokens arrive as they are produced)
+#   /*      -> the built React app
+{$DOMAIN} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy api:3001 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy web:80
+	}
+}

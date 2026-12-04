@@ -1,0 +1,128 @@
+# Data Explorer: docker compose up starts everything.
+#
+#   clickhouse  analytical database (data on a named volume)
+#   elasticmq   local SQS-compatible queue + dead-letter queue
+#   init        one-shot: schema, Parquet -> staging, initial load, then exits
+#   worker      consumes the queue, writes trips
+#   producer    replays the rest of the data as a live stream (idle until started from the UI)
+#   api         /ask (LLM -> SQL -> chart), /stats, /stream control
+#   web         React UI on http://localhost:5173
+#
+# Copy .env.example to .env and set LLM_API_KEY (free Groq key) before starting.
+
+x-server-env: &server-env
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_APP_USER: app
+  CLICKHOUSE_APP_PASSWORD: ${CLICKHOUSE_APP_PASSWORD:-app_password}
+  CLICKHOUSE_LLM_USER: llm_reader
+  CLICKHOUSE_LLM_PASSWORD: ${CLICKHOUSE_LLM_PASSWORD:-llm_password}
+  SQS_ENDPOINT: http://elasticmq:9324
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local
+  SQS_QUEUE_NAME: trips-ingest
+  SQS_DLQ_NAME: trips-ingest-dlq
+  DATA_PARQUET_URL: ${DATA_PARQUET_URL:-https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2026-01.parquet}
+  DATA_ZONES_URL: ${DATA_ZONES_URL:-https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv}
+  DATA_MONTH: ${DATA_MONTH:-2026-01}
+  # Optional: if the Parquet/CSV are already in ./data, read them from disk instead of downloading.
+  DATA_LOCAL_FILE: ${DATA_LOCAL_FILE:-}
+  ZONES_LOCAL_FILE: ${ZONES_LOCAL_FILE:-}
+  INITIAL_ROWS: ${INITIAL_ROWS:-2500000}
+  STREAM_ROWS_PER_SEC: ${STREAM_ROWS_PER_SEC:-500}
+  STREAM_MAX_ROWS_PER_RUN: ${STREAM_MAX_ROWS_PER_RUN:-0}
+  LLM_PROVIDER: ${LLM_PROVIDER:-groq}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  CORS_ORIGIN: ${CORS_ORIGIN:-*}
+  ASK_RATE_LIMIT_PER_MIN: ${ASK_RATE_LIMIT_PER_MIN:-10}
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+      CLICKHOUSE_DEFAULT_PASSWORD: ${CLICKHOUSE_DEFAULT_PASSWORD:-default_password}
+      CLICKHOUSE_APP_PASSWORD: ${CLICKHOUSE_APP_PASSWORD:-app_password}
+      CLICKHOUSE_LLM_PASSWORD: ${CLICKHOUSE_LLM_PASSWORD:-llm_password}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/config.d:/etc/clickhouse-server/config.d:ro
+      - ./clickhouse/users.d:/etc/clickhouse-server/users.d:ro
+      - ./data:/var/lib/clickhouse/user_files/data   # local copies of the dataset, if any
+    ports:
+      - "127.0.0.1:8123:8123"   # local only; the prod override removes it
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.6.11
+    volumes:
+      - ./elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
+    ports:
+      - "127.0.0.1:9324:9324"
+      - "127.0.0.1:9325:9325"   # stats UI
+    restart: unless-stopped
+
+  init:
+    build: { context: ., dockerfile: server/Dockerfile }
+    command: ["node", "dist/scripts/init.js"]
+    environment: *server-env
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    restart: "no"
+
+  worker:
+    build: { context: ., dockerfile: server/Dockerfile }
+    command: ["node", "dist/worker/worker.js"]
+    environment: *server-env
+    depends_on:
+      init: { condition: service_completed_successfully }
+      elasticmq: { condition: service_started }
+    restart: unless-stopped
+
+  producer:
+    build: { context: ., dockerfile: server/Dockerfile }
+    command: ["node", "dist/producer/producer.js"]
+    environment: *server-env
+    depends_on:
+      init: { condition: service_completed_successfully }
+      elasticmq: { condition: service_started }
+    restart: unless-stopped
+
+  api:
+    build: { context: ., dockerfile: server/Dockerfile }
+    command: ["node", "dist/api/server.js"]
+    environment: *server-env
+    ports:
+      - "3001:3001"
+    depends_on:
+      init: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3001}
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # Optional stand-in for a real LLM so the stack can be tried without any API key:
+  #   docker compose --profile mock up   with LLM_PROVIDER=openai_compatible LLM_BASE_URL=http://mock-llm:4010/v1
+  mock-llm:
+    profiles: ["mock"]
+    build: { context: ., dockerfile: server/Dockerfile }
+    command: ["node", "dist/scripts/mock-llm.js"]
+    restart: unless-stopped
+
+volumes:
+  clickhouse-data:

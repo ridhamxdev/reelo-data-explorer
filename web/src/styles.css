@@ -1,0 +1,59 @@
+:root {
+  --bg: #f6f7f9; --panel: #fff; --line: #e5e7eb; --text: #111827; --muted: #6b7280;
+  --accent: #2563eb; --accent-dark: #1d4ed8; --bad: #b91c1c; --bad-bg: #fef2f2; --warn-bg: #fffbeb; --warn: #92400e; --live: #059669;
+  font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--text); background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.app { max-width: 1040px; margin: 0 auto; padding: 20px 20px 120px; }
+header { display: flex; flex-direction: column; gap: 14px; margin-bottom: 20px; }
+h1 { margin: 0 0 4px; font-size: 24px; }
+p { margin: 6px 0; line-height: 1.5; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.live { color: var(--live); }
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.stats.error { color: var(--bad); display: block; }
+.stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat .label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.stat strong { font-size: 18px; }
+@media (max-width: 760px) { .stats { grid-template-columns: 1fr 1fr; } }
+
+.btn { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--accent-dark); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.stop { background: var(--bad); }
+.link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; font-size: 13px; }
+
+.welcome { background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; padding: 18px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { background: #eff6ff; color: var(--accent-dark); border: 1px solid #bfdbfe; border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.chip:hover { background: #dbeafe; }
+
+.turn { margin: 18px 0; }
+.question { background: var(--accent); color: #fff; border-radius: 14px 14px 2px 14px; padding: 10px 14px; margin-left: auto; width: fit-content; max-width: 80%; }
+.answer { background: var(--panel); border: 1px solid var(--line); border-radius: 2px 14px 14px 14px; padding: 14px 16px; margin-top: 8px; }
+.stage { color: var(--muted); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.spinner { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.summary { font-size: 15px; }
+.cursor { animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.result .title { font-weight: 600; margin: 10px 0 6px; }
+.card { border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.card.bad { background: var(--bad-bg); color: var(--bad); }
+.card.warn { background: var(--warn-bg); color: var(--warn); }
+.card strong { display: block; margin-bottom: 2px; }
+pre { background: #0f172a; color: #e2e8f0; padding: 10px 12px; border-radius: 8px; font-size: 12.5px; overflow-x: auto; white-space: pre-wrap; margin: 8px 0 0; }
+.sqlbox { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { background: #f9fafb; font-weight: 600; }
+td:not(:first-child), th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+
+.composer { position: fixed; bottom: 0; left: 0; right: 0; background: linear-gradient(transparent, var(--bg) 30%); padding: 24px 20px 20px; }
+.composer input { width: calc(100% - 90px); max-width: 950px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; background: var(--panel); }
+.composer { display: flex; gap: 8px; justify-content: center; }
+.composer input:focus { outline: 2px solid var(--accent); border-color: transparent; }

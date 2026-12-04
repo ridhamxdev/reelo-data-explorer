@@ -1,0 +1,1 @@
+export SQS_ENDPOINT=http://localhost:9324 AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local DATA_LOCAL_FILE=data/yellow_tripdata_2026-01.parquet ZONES_LOCAL_FILE=data/taxi_zone_lookup.csv INITIAL_ROWS=2500000

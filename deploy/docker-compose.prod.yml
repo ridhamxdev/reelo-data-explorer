@@ -1,0 +1,127 @@
+# Production stack for one small VPS (tested target: 2 vCPU / 8 GB).
+#   cd deploy && docker compose -f docker-compose.prod.yml --env-file ../.env up -d --build
+#
+# Differences from the dev compose file:
+#   - Caddy in front: HTTPS on $DOMAIN, /api/* -> api, everything else -> web
+#   - no database, queue or API ports published on the host; only Caddy's 80/443
+#   - memory limits so a bad query or a big replay cannot take the box down
+#   - web is built with a relative API URL (same origin through Caddy)
+
+x-server-env: &server-env
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_APP_USER: app
+  CLICKHOUSE_APP_PASSWORD: ${CLICKHOUSE_APP_PASSWORD:?set in .env}
+  CLICKHOUSE_LLM_USER: llm_reader
+  CLICKHOUSE_LLM_PASSWORD: ${CLICKHOUSE_LLM_PASSWORD:?set in .env}
+  SQS_ENDPOINT: http://elasticmq:9324
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local
+  SQS_QUEUE_NAME: trips-ingest
+  SQS_DLQ_NAME: trips-ingest-dlq
+  DATA_PARQUET_URL: ${DATA_PARQUET_URL:-https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2026-01.parquet}
+  DATA_ZONES_URL: ${DATA_ZONES_URL:-https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv}
+  DATA_MONTH: ${DATA_MONTH:-2026-01}
+  DATA_LOCAL_FILE: ${DATA_LOCAL_FILE:-}
+  ZONES_LOCAL_FILE: ${ZONES_LOCAL_FILE:-}
+  INITIAL_ROWS: ${INITIAL_ROWS:-2500000}
+  STREAM_ROWS_PER_SEC: ${STREAM_ROWS_PER_SEC:-500}
+  STREAM_MAX_ROWS_PER_RUN: ${STREAM_MAX_ROWS_PER_RUN:-200000}   # a visitor can start at most this many rows per click
+  LLM_PROVIDER: ${LLM_PROVIDER:-groq}
+  LLM_API_KEY: ${LLM_API_KEY:?set in .env}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  CORS_ORIGIN: https://${DOMAIN:?set in .env}
+  ASK_RATE_LIMIT_PER_MIN: ${ASK_RATE_LIMIT_PER_MIN:-10}
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?set in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on: [web, api]
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+      CLICKHOUSE_DEFAULT_PASSWORD: ${CLICKHOUSE_DEFAULT_PASSWORD:?set in .env}
+      CLICKHOUSE_APP_PASSWORD: ${CLICKHOUSE_APP_PASSWORD:?set in .env}
+      CLICKHOUSE_LLM_PASSWORD: ${CLICKHOUSE_LLM_PASSWORD:?set in .env}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ../clickhouse/config.d:/etc/clickhouse-server/config.d:ro
+      - ../clickhouse/users.d:/etc/clickhouse-server/users.d:ro
+      - ../data:/var/lib/clickhouse/user_files/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 3500m
+    restart: unless-stopped
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.6.11
+    volumes:
+      - ../elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
+    mem_limit: 512m
+    restart: unless-stopped
+
+  init:
+    build: { context: .., dockerfile: server/Dockerfile }
+    command: ["node", "dist/scripts/init.js"]
+    environment: *server-env
+    depends_on:
+      clickhouse: { condition: service_healthy }
+    restart: "no"
+
+  worker:
+    build: { context: .., dockerfile: server/Dockerfile }
+    command: ["node", "dist/worker/worker.js"]
+    environment: *server-env
+    depends_on:
+      init: { condition: service_completed_successfully }
+      elasticmq: { condition: service_started }
+    mem_limit: 512m
+    restart: unless-stopped
+
+  producer:
+    build: { context: .., dockerfile: server/Dockerfile }
+    command: ["node", "dist/producer/producer.js"]
+    environment: *server-env
+    depends_on:
+      init: { condition: service_completed_successfully }
+      elasticmq: { condition: service_started }
+    mem_limit: 512m
+    restart: unless-stopped
+
+  api:
+    build: { context: .., dockerfile: server/Dockerfile }
+    command: ["node", "dist/api/server.js"]
+    environment: *server-env
+    depends_on:
+      init: { condition: service_completed_successfully }
+    mem_limit: 512m
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../web
+      args:
+        VITE_API_URL: ""      # same origin: the browser calls /api/... and Caddy routes it
+    mem_limit: 128m
+    restart: unless-stopped
+
+volumes:
+  clickhouse-data:
+  caddy-data:
+  caddy-config:
