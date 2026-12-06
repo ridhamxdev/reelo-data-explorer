@@ -49,7 +49,8 @@ async function callForPlan(messages: ChatCompletionMessageParam[]) {
     tools: TOOLS,
     tool_choice: 'required',
     temperature: 0,
-    max_tokens: 800,
+    // Reasoning models (gpt-oss) spend part of this on hidden reasoning; only used tokens are billed.
+    max_tokens: 1500,
   });
   const usage: Usage = { prompt_tokens: res.usage?.prompt_tokens ?? 0, completion_tokens: res.usage?.completion_tokens ?? 0 };
   const raw = res.choices[0]?.message?.tool_calls?.[0];
@@ -195,7 +196,8 @@ export async function* ask(question: string, log: UsageLogger): AsyncGenerator<A
         { role: 'user', content: SUMMARY_USER_PROMPT(q, result.columns, sample, result.rows.length, truncated) },
       ],
       temperature: 0.2,
-      max_tokens: 300,
+      // 300 cut gpt-oss summaries mid-sentence (205 of 300 went to reasoning); only used tokens are billed.
+      max_tokens: 1000,
       stream: true,
       stream_options: { include_usage: true },
     });
