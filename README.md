@@ -5,7 +5,7 @@ read-only SQL query, ClickHouse runs it, and the answer streams back with a char
 produced it. Behind the UI, a mock real-time pipeline keeps feeding new trips through an SQS-compatible
 queue into the database.
 
-**Stack:** TypeScript (Node 22) · ClickHouse · ElasticMQ (SQS-compatible) · Groq (free Llama 3.3 70B) · React + Vite + Recharts · Docker Compose · Caddy
+**Stack:** TypeScript (Node 22) · ClickHouse · ElasticMQ (SQS-compatible) · Groq (free tier, `openai/gpt-oss-120b`) · React + Vite + Recharts · Docker Compose · Caddy
 
 ```
                  ┌──────────┐  SendMessageBatch   ┌──────────────┐  ReceiveMessage   ┌────────┐  INSERT   ┌────────────┐

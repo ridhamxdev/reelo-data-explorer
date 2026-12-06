@@ -7,7 +7,7 @@ interface Preset { baseUrl: string; model: string; needsKey: boolean }
 
 const PRESETS: Record<string, Preset> = {
   // Free tier, no card. Check the model list and your limits at console.groq.com.
-  groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', needsKey: true },
+  groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', needsKey: true },
   // Local, no key. `ollama pull qwen2.5:7b` first. From inside Docker, host.docker.internal reaches the host.
   ollama: { baseUrl: 'http://host.docker.internal:11434/v1', model: 'qwen2.5:7b', needsKey: false },
   // Free tier via Google AI Studio. Model IDs change often: copy the exact one from AI Studio into LLM_MODEL.
