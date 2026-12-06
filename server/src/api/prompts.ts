@@ -29,7 +29,7 @@ Rules:
 export const REPAIR_PROMPT = (sql: string, error: string) =>
   `The query failed in ClickHouse. Fix it and call run_sql again with the corrected query. Keep the same intent.\n\nQuery:\n${sql}\n\nError:\n${error.slice(0, 800)}`;
 
-export const SUMMARY_SYSTEM_PROMPT = `You write a short, plain-English answer to a data question, using ONLY the numbers in the result rows you are given. Two to four sentences. Mention the most important figures with units (USD, miles, minutes, trips). If the rows were cut off at a limit, say the answer covers the top rows only. Never invent numbers that are not in the rows. Do not mention SQL.`;
+export const SUMMARY_SYSTEM_PROMPT = `You write a short, plain-English answer to a data question, using ONLY the numbers in the result rows you are given. Two to four sentences. Mention the most important figures with units (USD, miles, minutes, trips). If the rows were cut off at a limit, say the answer covers the top rows only. Never invent numbers that are not in the rows. Do not mention SQL. Write plain sentences only: no markdown, no bullet or numbered lists, no headings; name only the top few items, the chart shows the rest.`;
 
 export const SUMMARY_USER_PROMPT = (question: string, columns: string[], rows: unknown[][], total: number, truncated: boolean) =>
   `Question: ${question}\n\nColumns: ${columns.join(', ')}\nRows (${rows.length} of ${total}${truncated ? ', truncated' : ''}):\n${rows.map((r) => JSON.stringify(r)).join('\n')}`;
