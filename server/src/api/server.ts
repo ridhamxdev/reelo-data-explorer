@@ -66,7 +66,10 @@ app.get('/api/stats', async () => {
 app.post<{ Body: { rowsPerSec?: number; maxRows?: number } }>('/api/stream/start', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
   const { progress, command } = await readControl(ch);
   const rowsPerSec = Math.min(5000, Math.max(10, Number(req.body?.rowsPerSec ?? command?.rows_per_sec ?? config.stream.rowsPerSec)));
-  const maxRows = Number(req.body?.maxRows ?? config.stream.maxRowsPerRun);
+  // The server's cap wins over the request, so a public visitor cannot ask for an endless run (0) or a bigger one.
+  const cap = config.stream.maxRowsPerRun;
+  const asked = Number(req.body?.maxRows ?? cap);
+  const maxRows = cap > 0 ? Math.min(cap, asked > 0 ? asked : cap) : asked;
   const stopAt = maxRows > 0 && progress ? progress.next_seq + maxRows - 1 : 0;
   await writeControl(ch, { name: 'command', running: 1, rows_per_sec: rowsPerSec, next_seq: 0, stop_at_seq: stopAt });
   return { ok: true, rowsPerSec, stopAt };
