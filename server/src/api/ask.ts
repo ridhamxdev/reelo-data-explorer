@@ -183,11 +183,11 @@ export async function* ask(question: string, log: UsageLogger): AsyncGenerator<A
     return;
   }
 
-  // 3. Summary, streamed. Only the first 20 rows go to the model.
+  // 3. Summary, streamed. Only the first 50 rows go to the model (covers hour/day/zone answers whole).
   yield { event: 'status', data: { stage: 'summarizing' } };
   const { model } = llmSettings();
   const t = Date.now();
-  const sample = result.rows.slice(0, 20);
+  const sample = result.rows.slice(0, 50);
   try {
     const stream = await llm().chat.completions.create({
       model,

@@ -1,7 +1,18 @@
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Chart } from '../api';
 
-const COLORS = ['#2563eb', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6'];
+const COLORS = ['#4f46e5', '#f59e0b', '#10b981', '#ef4444', '#06b6d4'];
+
+// Column names come from SQL aliases (avg_fare_usd); show them as words (Avg fare ($)).
+export function label(col: string): string {
+  const words = col.split('_').filter(Boolean);
+  const unit = words.at(-1);
+  const units: Record<string, string> = { usd: '($)', miles: '(mi)', pct: '(%)', percent: '(%)', min: '(min)', minutes: '(min)' };
+  const body = unit && units[unit] ? words.slice(0, -1) : words;
+  const text = body.join(' ');
+  const pretty = text.charAt(0).toUpperCase() + text.slice(1);
+  return unit && units[unit] ? `${pretty} ${units[unit]}` : pretty;
+}
 
 export function ResultChart({ chart, columns, rows }: { chart: Chart; columns: string[]; rows: unknown[][] }) {
   const x = columns.includes(chart.x) ? chart.x : columns[0];
@@ -11,7 +22,7 @@ export function ResultChart({ chart, columns, rows }: { chart: Chart; columns: s
   const data = rows.slice(0, 60).map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]])));
   const tooMany = rows.length > 60;
   const longLabels = data.some((d) => String(d[x]).length > 8);
-  const tilt = longLabels || data.length > 12;
+  const tilt = longLabels || data.length > 31;
 
   if (chart.type === 'table' || series.length === 0 || rows.length === 1) {
     return <ResultTable columns={columns} rows={rows} />;
@@ -19,18 +30,23 @@ export function ResultChart({ chart, columns, rows }: { chart: Chart; columns: s
   const Comp = chart.type === 'line' ? LineChart : BarChart;
   return (
     <div className="chart">
-      <ResponsiveContainer width="100%" height={tilt ? 330 : 280}>
+      <ResponsiveContainer width="100%" height={tilt ? 340 : 290}>
         <Comp data={data} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-          <XAxis dataKey={x} tick={{ fontSize: 11 }} interval={data.length > 30 ? 'preserveStartEnd' : 0} angle={tilt ? -30 : 0} textAnchor={tilt ? 'end' : 'middle'} height={tilt ? 80 : 30} tickFormatter={(v) => (String(v).length > 22 ? `${String(v).slice(0, 20)}…` : String(v))} />
-          <YAxis tick={{ fontSize: 11 }} width={70} tickFormatter={(v) => compact(v)} />
-          <Tooltip formatter={(v) => (typeof v === 'number' ? v.toLocaleString() : String(v))} />
-          {series.length > 1 && <Legend />}
+          <CartesianGrid strokeDasharray="3 3" stroke="#eef0f4" vertical={false} />
+          <XAxis dataKey={x} tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={{ stroke: '#e2e8f0' }} interval={data.length > 30 ? 'preserveStartEnd' : 0} angle={tilt ? -30 : 0} textAnchor={tilt ? 'end' : 'middle'} height={tilt ? 84 : 30} tickFormatter={(v) => (String(v).length > 22 ? `${String(v).slice(0, 20)}…` : String(v))} />
+          <YAxis tick={{ fontSize: 11, fill: '#64748b' }} tickLine={false} axisLine={false} width={60} tickFormatter={(v) => compact(v)} />
+          <Tooltip
+            cursor={{ fill: 'rgba(79,70,229,.06)' }}
+            contentStyle={{ borderRadius: 10, border: '1px solid #e2e8f0', boxShadow: '0 8px 24px rgba(15,23,42,.08)', fontSize: 13 }}
+            formatter={(v, name) => [typeof v === 'number' ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(v), label(String(name))]}
+            labelFormatter={(v) => `${label(x)}: ${v}`}
+          />
+          {series.length > 1 && <Legend formatter={(v) => label(String(v))} iconType="circle" wrapperStyle={{ fontSize: 13 }} />}
           {series.map((s, i) =>
             chart.type === 'line' ? (
-              <Line key={s} type="monotone" dataKey={s} stroke={COLORS[i % COLORS.length]} dot={data.length <= 31} strokeWidth={2} />
+              <Line key={s} type="monotone" dataKey={s} stroke={COLORS[i % COLORS.length]} dot={data.length <= 31 ? { r: 3 } : false} activeDot={{ r: 5 }} strokeWidth={2.5} />
             ) : (
-              <Bar key={s} dataKey={s} fill={COLORS[i % COLORS.length]} />
+              <Bar key={s} dataKey={s} fill={COLORS[i % COLORS.length]} radius={[6, 6, 0, 0]} maxBarSize={48} />
             ),
           )}
         </Comp>
@@ -46,7 +62,7 @@ export function ResultTable({ columns, rows }: { columns: string[]; rows: unknow
     <div className="table-wrap">
       <table>
         <thead>
-          <tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c}>{label(c)}</th>)}</tr>
         </thead>
         <tbody>
           {shown.map((r, i) => (

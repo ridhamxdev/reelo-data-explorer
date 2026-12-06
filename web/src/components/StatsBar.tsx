@@ -36,20 +36,35 @@ export function StatsBar() {
   };
 
   if (error && !stats) return <div className="stats error">API not reachable: {error}</div>;
-  if (!stats) return <div className="stats muted">Loading stats…</div>;
+  if (!stats) return <div className="stats loading muted">Loading live stats…</div>;
   const s = stats.stream;
+  const queued = stats.queue ? stats.queue.visible + stats.queue.inFlight : null;
+  const dead = stats.dlq ? stats.dlq.visible + stats.dlq.inFlight : null;
   return (
     <div className="stats">
-      <div className="stat"><span className="label">Trips in database</span><strong>{stats.trips.toLocaleString()}</strong></div>
-      <div className="stat"><span className="label">Live stream</span>
-        <strong className={s.running ? 'live' : ''}>{s.running ? `● ${s.rowsPerSec} rows/s` : s.requested ? 'starting…' : 'stopped'}</strong>
-        <span className="small muted">{s.remaining.toLocaleString()} rows left to replay · {s.rowsLastMinute.toLocaleString()} arrived in last minute</span>
+      <div className="stat">
+        <span className="label">Trips in database</span>
+        <strong>{stats.trips.toLocaleString()}</strong>
+        <span className="sub">January 2026, deduplicated</span>
       </div>
-      <div className="stat"><span className="label">Queue / DLQ</span>
-        <strong>{stats.queue ? stats.queue.visible + stats.queue.inFlight : '?'} / {stats.dlq ? stats.dlq.visible + stats.dlq.inFlight : '?'}</strong>
-        <span className="small muted">{stats.ingest.retries} retries · {stats.ingest.poisonMessages} poison msgs</span>
+      <div className="stat">
+        <span className="label">Live stream</span>
+        <strong className={s.running ? 'live' : ''}>
+          {s.running && <span className="pulse" aria-hidden />}
+          {s.running ? `${s.rowsPerSec} rows/s` : s.requested ? 'Starting…' : 'Stopped'}
+        </strong>
+        <span className="sub">{s.rowsLastMinute.toLocaleString()} arrived last minute · {s.remaining.toLocaleString()} left</span>
       </div>
-      <div className="stat"><span className="label">Rejected rows</span><strong>{stats.rejectedRows.toLocaleString()}</strong><span className="small muted">bad data, kept with reason</span></div>
+      <div className="stat">
+        <span className="label">Queue / dead-letter</span>
+        <strong>{queued ?? '?'} <span className="slash">/</span> {dead ?? '?'}</strong>
+        <span className="sub">{stats.ingest.retries} retries · {stats.ingest.poisonMessages} poison messages</span>
+      </div>
+      <div className="stat">
+        <span className="label">Rejected rows</span>
+        <strong>{stats.rejectedRows.toLocaleString()}</strong>
+        <span className="sub">bad data, kept with a reason</span>
+      </div>
       <button className={s.requested ? 'btn stop' : 'btn'} onClick={toggle} disabled={busy || (s.remaining === 0 && !s.requested)}>
         {s.requested ? 'Stop stream' : s.remaining === 0 ? 'All data replayed' : 'Start live stream'}
       </button>

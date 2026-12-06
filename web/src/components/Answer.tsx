@@ -50,6 +50,11 @@ const STAGE_TEXT: Record<string, string> = {
 
 export function Answer({ a }: { a: AnswerState }) {
   const [showSql, setShowSql] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    if (!a.sql) return;
+    navigator.clipboard?.writeText(a.sql).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  };
   return (
     <div className="answer">
       {a.stage && <div className="stage"><span className="spinner" /> {STAGE_TEXT[a.stage] ?? a.stage}</div>}
@@ -89,12 +94,20 @@ export function Answer({ a }: { a: AnswerState }) {
 
       {a.sql && (
         <div className="sqlbox">
-          <button className="link" onClick={() => setShowSql((v) => !v)}>
-            {showSql ? 'Hide' : 'Show'} generated SQL
-            {a.rowCount !== undefined && <span className="muted"> · {a.rowCount.toLocaleString()} row{a.rowCount === 1 ? '' : 's'}{a.truncated ? ' (cut at 1,000)' : ''} · {a.ms} ms</span>}
-            {a.done && <span className="muted"> · {a.done.cache ? 'cached query' : `${a.done.tokens.toLocaleString()} tokens`}</span>}
-          </button>
-          {showSql && <pre>{a.sql}</pre>}
+          <div className="meta">
+            <button className="link" onClick={() => setShowSql((v) => !v)} aria-expanded={showSql}>
+              {showSql ? 'Hide' : 'Show'} generated SQL
+            </button>
+            {a.rowCount !== undefined && <span className="pill">{a.rowCount.toLocaleString()} row{a.rowCount === 1 ? '' : 's'}{a.truncated ? ' (cut at 1,000)' : ''}</span>}
+            {a.ms !== undefined && <span className="pill">{a.ms} ms in ClickHouse</span>}
+            {a.done && <span className={a.done.cache ? 'pill cached' : 'pill'}>{a.done.cache ? 'cached query' : `${a.done.tokens.toLocaleString()} tokens`}</span>}
+          </div>
+          {showSql && (
+            <div className="sql">
+              <button className="copy" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+              <pre>{a.sql}</pre>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -148,7 +148,7 @@ of staleness, which is stated next to any answer that uses it.
    `INSERT`, read `rde.trips`, call `url()`, change settings or `DROP`.
 4. If ClickHouse rejects the query (an unknown function, a bad column), the error is sent back to the
    model once for a repair; the repaired query goes through the same guardrails.
-5. The first 20 rows go to the model for a short written summary, streamed token by token.
+5. The first 50 rows go to the model for a short written summary, streamed token by token.
 
 **Clear errors, not stack traces.** The UI shows four distinct states: *cannot be answered from this data*
 (the model's own refusal, with a suggestion), *blocked* (guardrails, with the SQL and the rule),
