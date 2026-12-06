@@ -41,6 +41,11 @@ export function applyEvent(a: AnswerState, e: AskEvent): AnswerState {
   }
 }
 
+// The model often marks key numbers as **bold**; render that instead of showing the stars. Text stays text (no HTML).
+function withBold(text: string) {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
+}
+
 const STAGE_TEXT: Record<string, string> = {
   thinking: 'Writing a query…',
   running: 'Running the query…',
@@ -76,7 +81,7 @@ export function Answer({ a }: { a: AnswerState }) {
       )}
       {a.error && <div className="card bad"><strong>Something went wrong.</strong><div>{a.error}</div></div>}
 
-      {a.summary && <p className="summary">{a.summary}{a.stage === 'summarizing' && <span className="cursor">▍</span>}</p>}
+      {a.summary && <p className="summary">{withBold(a.summary)}{a.stage === 'summarizing' && <span className="cursor">▍</span>}</p>}
 
       {a.empty && (
         <div className="card warn">
