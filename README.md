@@ -1,9 +1,12 @@
 # Data Explorer
 
-Ask questions about NYC yellow-taxi trips in plain English. A small LLM turns the question into a
+Ask questions about NYC yellow-taxi trips in plain English. An LLM turns the question into a
 read-only SQL query, ClickHouse runs it, and the answer streams back with a chart and the SQL that
 produced it. Behind the UI, a mock real-time pipeline keeps feeding new trips through an SQS-compatible
 queue into the database.
+
+**Live demo:** https://atlas.ridhamgoyal.cloud (web app on Vercel) · API: https://delta.ridhamgoyal.cloud
+(the full backend stack on a small VPS, see [Deploy](#deploy)).
 
 **Stack:** TypeScript (Node 22) · ClickHouse · ElasticMQ (SQS-compatible) · Groq (free tier, `openai/gpt-oss-120b`) · React + Vite + Recharts · Docker Compose · Caddy
 
@@ -54,7 +57,7 @@ server/src/producer    replays staging rows into the queue as a paced stream
 server/src/worker      consumes the queue, validates, inserts, retries, dead-letters
 server/src/api         server (Fastify), ask (pipeline), guardrails (+ tests), llm, prompts
 web/                   React UI
-deploy/                production compose file, Caddyfile, deploy.sh
+deploy/                production compose files (own VPS with Caddy, or behind an existing proxy), Caddyfile, deploy.sh
 docs/benchmark.md      measured before/after numbers for the optimized query
 ```
 
@@ -164,32 +167,37 @@ React + Vite, no state library. `/api/ask` is a POST that answers with Server-Se
 `fetch` + `ReadableStream`, so the status ("writing a query", "running", "repairing", "writing the
 answer"), the SQL, the rows and each summary token appear as they happen. Charts are Recharts; the model
 picks bar/line/table and the axes, the UI validates them against the columns it actually got and falls
-back to a table. "Show generated SQL" reveals the query, row count, query time and tokens used. The header
+back to a table. Column aliases are shown as words with units (`avg_fare_usd` → "Avg fare ($)").
+"Show generated SQL" reveals the query (with a copy button), row count, query time and tokens used. The header
 polls `/api/stats` every 3 seconds and has the Start/Stop stream button.
 
 ## Part 5 · Cost and scale
 
-**Tokens per question**, measured with the `/api/usage` endpoint (counts from the model's usage field):
+**Tokens per question**, measured on the live deployment (6 Dec 2026): the seven example questions asked
+through `/api/ask`, counts taken from each answer's `usage` (the model's own usage field). Model:
+`openai/gpt-oss-120b` on Groq. It is a reasoning model, so "output" includes its hidden reasoning tokens.
 
 | Step | Input | Output | When |
 |---|---|---|---|
-| generate_sql (schema + rules + tools + question) | ~730 | ~80 | every uncached question |
-| repair_sql | ~900 | ~80 | only when ClickHouse rejects the query (rare) |
-| summary (20 rows + question) | ~210 | ~60 | every question with rows |
-| **Total, typical** | **~940** | **~140** | ≈ 1,100 tokens |
+| generate_sql (schema + rules + tools + question) | 758 | 361 | every uncached question |
+| repair_sql | not hit in this run | | only when ClickHouse rejects the query |
+| summary (up to 50 rows + question) | 351 | 254 | every question with rows |
+| **Total, uncached question** | **1,109** | **615** | **1,724 tokens** |
+| Total, cached question (summary only) | 351 | 254 | 605 tokens (743 measured on the cached example) |
 
-With Groq's paid rates for Llama 3.3 70B ($0.59 / $0.79 per million input / output tokens):
-≈ **$0.00066 per question**, so **1M questions/month ≈ $660**. Three ways to cut it, all in the code:
+With Groq's on-demand price for `openai/gpt-oss-120b` ($0.33 input / $0.71 output per million tokens, from
+the model's page on console.groq.com, read 6 Dec 2026): **≈ $0.00080 per question**, so
+**1M questions/month ≈ $803**. The SQL step is 63% of that. Ways to cut it:
 
-1. **SQL cache** — repeated questions skip the 810-token planning call (≈ 75% of the cost). At a 40% hit
-   rate (dashboards, shared examples) the bill drops to ≈ $470.
-2. **Smaller model for the summary** — the summary is easy; `llama-3.1-8b-instant` costs 10× less. The two
-   steps already use separate calls, so this is one env var per step away.
-3. **Trim the schema prompt** — the schema doc is ~500 of the 730 tokens. Describing only the columns the
-   question mentions (a tiny keyword pre-filter) would roughly halve the planning call.
+1. **SQL cache (built)** — identical questions reuse the SQL for 10 minutes and skip the planning call.
+   At a 40% hit rate (dashboards, shared examples): **≈ $600** per 1M questions.
+2. **Smaller model for the summary (one change in `ask.ts`)** — the summary is easy. `openai/gpt-oss-20b`
+   costs $0.17 / $0.36: with the cache, **≈ $455** per 1M questions.
+3. **Less reasoning, trimmed schema (not measured)** — `reasoning_effort: "low"` for the summary and
+   describing only the columns a question mentions would cut the two biggest numbers in the table further;
+   they are listed here, not built, so there is no measured figure.
 
-Together these put 1M questions around **$150–200/month**. The free tier is enough for a demo
-(a few hundred questions a day).
+The free tier is enough for a demo (a few hundred questions a day).
 
 **What breaks first at 100× (3.7M → 370M rows, ~100 questions/second):**
 
@@ -199,12 +207,23 @@ Together these put 1M questions around **$150–200/month**. The free tier is en
 | One worker, one DB node | 50K rows/s ingest and 100 q/s on 2 vCPU | several workers (SQS scales reads), ClickHouse replicas behind a load balancer, partitions by month |
 | In-process SQL cache and rate limit | each API replica has its own | move both to Redis |
 | ElasticMQ | single container, in-memory | real SQS (the SDK code does not change) |
-| Groq rate limits (tokens/minute) | 100 q/s × 1,100 tokens = 6.6M TPM | request queueing, multiple keys/providers behind the same `openai` client, cache |
+| Groq rate limits (tokens/minute) | 100 q/s × 1,724 tokens ≈ 10.3M TPM | request queueing, multiple keys/providers behind the same `openai` client, cache |
 | `max_rows_to_read = 20M` | a whole-year question would exceed it | raise per profile, or route year-level questions to rollups |
 
-## Deploy (one VPS, HTTPS)
+## Deploy
 
-Tested target: a 2 vCPU / 8 GB VM. `deploy/docker-compose.prod.yml` adds Caddy (automatic HTTPS) in front,
+**How the live demo runs.** The web app is on Vercel (root directory `web`, `VITE_API_URL` set to the API
+address at build time). The backend runs on a 2 vCPU / 8 GB VPS that already serves other apps through
+its own Caddy, so it uses `deploy/docker-compose.148.yml`: no Caddy and no web container, the API joins the
+proxy's Docker network, and nothing is published on the host. ClickHouse is capped at 3 GB. `CORS_ORIGIN`
+lists only the two web addresses, and one "Start live stream" press replays at most
+`STREAM_MAX_ROWS_PER_RUN` (200,000) rows, whatever the request asks for.
+
+```bash
+docker compose -p reelo -f deploy/docker-compose.148.yml --env-file .env up -d --build
+```
+
+**Own VPS (HTTPS through the bundled Caddy).** Tested target: a 2 vCPU / 8 GB VM. `deploy/docker-compose.prod.yml` adds Caddy (automatic HTTPS) in front,
 publishes only ports 80/443, and sets memory limits per container; the database, queue and API are reachable
 only inside the Docker network.
 
